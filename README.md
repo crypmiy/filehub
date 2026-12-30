@@ -4,11 +4,13 @@ Pengelola file berbasis web dalam satu berkas Python. Dibuat untuk mengurus isi
 Jetson Orin Nano dari ponsel atau laptop lewat Tailscale, tanpa perlu membuka
 sesi SSH.
 
-Tampilan dirancang untuk layar sempit lebih dulu: daftar file satu kolom, aksi
-lewat lembar geser, dan tombol besar yang enak ditekan dengan jempol.
+Di layar lebar tampilannya dua panel: pohon folder di kiri, daftar berkas di
+kanan. Di ponsel otomatis kembali satu kolom, dengan aksi lewat lembar geser
+dan tombol besar yang enak ditekan dengan jempol.
 
 ## Kemampuan
 
+- Dua panel di layar lebar: pohon folder di kiri, berkas saja di kanan
 - Jelajah direktori dengan breadcrumb, ukuran, waktu ubah, dan mode file
 - Unggah banyak file sekaligus, termasuk seret-dan-lepas
 - Unduh file satuan, satu folder penuh, atau beberapa item terpilih sebagai `.zip`
@@ -95,6 +97,7 @@ Berkas rilis dan catatannya ada di
 
 | Versi | Ringkasan |
 | --- | --- |
+| 1.4.0 | Tampilan dua panel: pohon folder di kiri, berkas di kanan |
 | 1.3.0 | Pilihan bahasa Indonesia/Inggris, perbaikan menu aksi yang terpotong |
 | 1.2.0 | Salin/potong/tempel, duplikat, ekstrak arsip, cari, urutkan, `chmod +x` |
 | 1.1.0 | Unduh beberapa item terpilih sekaligus sebagai `.zip` |

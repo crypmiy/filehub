@@ -41,7 +41,7 @@ from fastapi.responses import (
 from pydantic import BaseModel
 from starlette.background import BackgroundTask
 
-__version__ = "1.3.0"
+__version__ = "1.4.0"
 
 ROOT = Path(os.environ.get("FILEHUB_ROOT", "/home/jetson")).expanduser().resolve()
 PASSWORD = os.environ.get("FILEHUB_PASSWORD", "")
@@ -294,6 +294,44 @@ def listing(path: str = ""):
         "crumbs": crumbs,
         "items": items,
     }
+
+
+@app.get("/api/tree", dependencies=[Depends(require)])
+def tree(path: str = ""):
+    """Subfolder satu tingkat saja, untuk panel pohon di kiri.
+
+    Jauh lebih ringan daripada /api/list karena tidak menyentuh berkas biasa.
+    'kids' menandai apakah node masih punya subfolder, supaya antarmuka tahu
+    perlu menggambar panah buka atau tidak.
+    """
+    target = resolve(path)
+    if not target.is_dir():
+        raise AppError(404, "no_folder")
+    try:
+        entries = list(target.iterdir())
+    except PermissionError:
+        raise AppError(403, "no_perm_read")
+
+    folders = []
+    for child in entries:
+        try:
+            if not child.is_dir():
+                continue
+        except OSError:
+            continue
+        kids = False
+        try:
+            kids = any(g.is_dir() for g in child.iterdir())
+        except (PermissionError, OSError):
+            kids = False
+        folders.append({
+            "name": child.name,
+            "rel": relname(child),
+            "kids": kids,
+            "hidden": child.name.startswith("."),
+        })
+    folders.sort(key=lambda f: f["name"].lower())
+    return {"path": relname(target), "folders": folders}
 
 
 @app.get("/api/download", dependencies=[Depends(require)])
@@ -632,7 +670,32 @@ header{position:sticky;top:0;z-index:20;background:var(--panel);border-bottom:1p
 .act.danger:hover{border-color:var(--danger);color:var(--danger)}
 .act.go{background:var(--accent-soft);border-color:#3c566f}
 
-main{flex:1;overflow-y:auto;padding:4px 0 90px}
+.shell{flex:1;display:flex;min-height:0;overflow:hidden}
+aside{display:none;flex-direction:column;min-height:0;background:#181f27;
+      border-right:1px solid var(--line);flex:none}
+aside.on{display:flex}
+.panehead{padding:9px 12px 7px;font-family:var(--mono);font-size:10.5px;letter-spacing:.08em;
+          text-transform:uppercase;color:var(--dim);border-bottom:1px solid #232c37;flex:none}
+.tree{flex:1;overflow:auto;padding:4px 0 14px;scrollbar-width:thin}
+.node{display:flex;align-items:center;gap:2px;padding:1px 6px 1px 0;white-space:nowrap}
+.node:hover{background:#1d252f}
+.node.here{background:var(--accent-soft)}
+.twist{width:18px;flex:none;text-align:center;font-size:10px;color:var(--dim);padding:4px 0;line-height:1}
+.twist.leaf{visibility:hidden}
+.nodename{flex:1;min-width:0;text-align:left;padding:5px 2px;font-size:13.5px;color:#ecd9bd;
+          overflow:hidden;text-overflow:ellipsis}
+.node.here .nodename{color:var(--text)}
+.node.dim .nodename{color:#8d7f6c}
+.nodeact{flex:none;color:var(--dim);font-size:15px;padding:2px 3px;opacity:0;line-height:1}
+.node:hover .nodeact,.node.here .nodeact{opacity:1}
+@media(hover:none){.nodeact{opacity:1}}
+.nodepaste{flex:none;font-family:var(--mono);font-size:10px;color:var(--accent);
+           border:1px solid #3c566f;border-radius:4px;padding:1px 5px;background:var(--accent-soft)}
+.split{width:5px;flex:none;cursor:col-resize;background:transparent;display:none;
+       border-right:1px solid var(--line)}
+.split.on{display:block}
+.split:hover,.split.live{background:var(--accent-soft)}
+main{flex:1;overflow-y:auto;padding:4px 0 90px;min-width:0}
 .row{display:flex;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid #232c37}
 .row:hover{background:#1a212a}
 .row.sel{background:var(--accent-soft)}
@@ -712,7 +775,14 @@ footer{position:fixed;bottom:0;left:0;right:0;background:var(--panel);border-top
   </div>
 </header>
 
-<main id="list"></main>
+<div class="shell">
+  <aside id="pane">
+    <div class="panehead" id="paneHead"></div>
+    <div class="tree" id="tree"></div>
+  </aside>
+  <div class="split" id="split"></div>
+  <main id="list"></main>
+</div>
 
 <footer>
   <span id="count"></span>
@@ -741,12 +811,15 @@ const L = {
     dropHere: 'Lepas file untuk mengunggah', readonlyTag: ' \u00b7 baca saja', folder: 'folder',
     freeOf: '{free} sisa dari {total}', nItems: '{n} item', nSelected: '{n} dipilih',
     emptyTitle: 'Folder ini kosong', emptyBody: 'Unggah file atau buat folder baru.',
+    noFileTitle: 'Tidak ada file di sini', noFileBody: 'Subfoldernya ada di panel kiri.',
+    foldersPane: 'Folder', pasteShort: 'tempel', toggleNode: 'Buka atau tutup {n}',
     noMatchTitle: 'Tidak ada yang cocok', noMatchBody: 'Coba kata kunci lain.',
     loginTitle: 'Masuk ke filehub', loginNote: 'Jetson hanya bisa dibuka dari tailnet kamu.',
     password: 'Password', signIn: 'Masuk',
     download: 'Unduh', downloadN: 'Unduh ({n})', copy: 'Salin', cut: 'Potong',
     deleteN: 'Hapus ({n})', pasteCopy: 'Salin {n} item ke sini', pasteMove: 'Pindahkan {n} item ke sini',
     clearClip: 'Batalkan papan klip', clipHint: 'Buka folder tujuan, lalu tekan tombol tempel',
+    clipHintTree: 'Tekan "tempel" di folder tujuan pada panel kiri',
     copied: '{n} item disalin', moved: '{n} item dipindah',
     openFolder: 'Buka folder', zipItem: 'Unduh sebagai .zip', viewImage: 'Lihat gambar',
     editText: 'Edit teks', viewText: 'Lihat isi', openTab: 'Buka di tab baru',
@@ -787,12 +860,15 @@ const L = {
     dropHere: 'Drop files to upload', readonlyTag: ' \u00b7 read-only', folder: 'folder',
     freeOf: '{free} free of {total}', nItems: '{n} items', nSelected: '{n} selected',
     emptyTitle: 'This folder is empty', emptyBody: 'Upload a file or create a folder.',
+    noFileTitle: 'No files here', noFileBody: 'Its subfolders are in the left panel.',
+    foldersPane: 'Folders', pasteShort: 'paste', toggleNode: 'Expand or collapse {n}',
     noMatchTitle: 'Nothing matched', noMatchBody: 'Try a different search term.',
     loginTitle: 'Sign in to filehub', loginNote: 'This Jetson is reachable only from your tailnet.',
     password: 'Password', signIn: 'Sign in',
     download: 'Download', downloadN: 'Download ({n})', copy: 'Copy', cut: 'Cut',
     deleteN: 'Delete ({n})', pasteCopy: 'Copy {n} items here', pasteMove: 'Move {n} items here',
     clearClip: 'Clear clipboard', clipHint: 'Open the destination folder, then press the paste button',
+    clipHintTree: 'Press "paste" on the destination folder in the left panel',
     copied: '{n} items copied', moved: '{n} items moved',
     openFolder: 'Open folder', zipItem: 'Download as .zip', viewImage: 'View image',
     editText: 'Edit text', viewText: 'View contents', openTab: 'Open in new tab',
@@ -845,6 +921,7 @@ const $ = id => document.getElementById(id);
 const listEl = $('list'), sheet = $('sheet'), card = $('card');
 let cwd = '', items = [], picked = new Set(), cfg = {};
 let clip = null, sortBy = 'name', showHidden = false, searching = false;
+let treeCache = {}, treeOpen = new Set(['']), wide = false;
 const SORTS = {name: 'sortName', size: 'sortSize', time: 'sortTime'};
 
 const fmtSize = n => {
@@ -908,6 +985,7 @@ async function load(path) {
     const data = await api('api/list?path=' + encodeURIComponent(path));
     cwd = data.path; picked.clear(); items = data.items; searching = false;
     drawCrumbs(data.crumbs); draw();
+    if (wide) revealTree(cwd);
   } catch (e) { if (e.message !== 'unauth') toast(e.message, true); }
 }
 
@@ -928,7 +1006,9 @@ function drawCrumbs(crumbs) {
 }
 
 function visible() {
-  const out = showHidden ? items.slice() : items.filter(i => !i.name.startsWith('.'));
+  let out = showHidden ? items.slice() : items.filter(i => !i.name.startsWith('.'));
+  // Dua panel: folder sepenuhnya diurus panel kiri, kecuali saat menampilkan hasil cari.
+  if (wide && !searching) out = out.filter(i => !i.dir);
   const by = {
     name: (a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()),
     size: (a, b) => b.size - a.size,
@@ -942,9 +1022,11 @@ function draw() {
   listEl.innerHTML = '';
   const rows = visible();
   if (!rows.length) {
-    listEl.innerHTML = '<div class="empty"><b>' +
-      esc(searching ? t('noMatchTitle') : t('emptyTitle')) + '</b>' +
-      esc(searching ? t('noMatchBody') : t('emptyBody')) + '</div>';
+    let head, body;
+    if (searching) { head = t('noMatchTitle'); body = t('noMatchBody'); }
+    else if (wide && items.some(i => i.dir)) { head = t('noFileTitle'); body = t('noFileBody'); }
+    else { head = t('emptyTitle'); body = t('emptyBody'); }
+    listEl.innerHTML = '<div class="empty"><b>' + esc(head) + '</b>' + esc(body) + '</div>';
   }
   for (const it of rows) {
     const row = document.createElement('div');
@@ -1020,24 +1102,29 @@ function drawClipBar() {
   };
   const n = clip.paths.length;
   mk(clip.mode === 'copy' ? t('pasteCopy', {n: n}) : t('pasteMove', {n: n}), 'go', pasteHere);
-  mk(t('clearClip'), '', () => { clip = null; draw(); });
+  mk(t('clearClip'), '', () => { clip = null; draw(); if (wide) drawTree(); });
   ($('selbar') || $('bar')).after(bar);
 }
 
 function setClip(mode) {
   clip = {mode: mode, paths: [...picked]};
   picked.clear(); draw();
-  toast(t('clipHint'));
+  if (wide) drawTree();
+  toast(wide ? t('clipHintTree') : t('clipHint'));
 }
 
-async function pasteHere() {
-  const url = clip.mode === 'copy' ? 'api/copy' : 'api/move';
+function pasteHere() { return pasteInto(cwd); }
+
+async function pasteInto(dest) {
+  if (!clip) return;
+  const mode = clip.mode;
+  const url = mode === 'copy' ? 'api/copy' : 'api/move';
   try {
     const r = await api(url, {method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({paths: clip.paths, dest: cwd})});
+      body: JSON.stringify({paths: clip.paths, dest: dest})});
     const n = r.copied !== undefined ? r.copied : r.moved;
-    toast(clip.mode === 'copy' ? t('copied', {n: n}) : t('moved', {n: n}));
-    clip = null; load(cwd);
+    toast(mode === 'copy' ? t('copied', {n: n}) : t('moved', {n: n}));
+    clip = null; await refreshTree(); load(cwd);
   } catch (e) { toast(e.message, true); }
 }
 
@@ -1111,7 +1198,7 @@ function renameItem(it) {
       try {
         await api('api/rename', {method:'POST', headers:{'Content-Type':'application/json'},
           body: JSON.stringify({path: it.rel, name: $('nm').value})});
-        closeSheet(); toast(t('renamed')); load(cwd);
+        closeSheet(); toast(t('renamed')); await refreshTree(); load(cwd);
       } catch (e) { toast(e.message, true); }
     };
     $('ok').onclick = go;
@@ -1132,10 +1219,102 @@ function confirmDelete(paths) {
       try {
         const r = await api('api/delete', {method:'POST', headers:{'Content-Type':'application/json'},
           body: JSON.stringify({paths: paths})});
-        closeSheet(); toast(t('deletedN', {n: r.removed})); load(cwd);
+        closeSheet(); toast(t('deletedN', {n: r.removed})); await refreshTree(); load(cwd);
       } catch (e) { toast(e.message, true); }
     };
   });
+}
+
+// ---------- panel pohon folder
+async function fetchNode(rel) {
+  if (treeCache[rel]) return treeCache[rel];
+  try {
+    const data = await api('api/tree?path=' + encodeURIComponent(rel));
+    treeCache[rel] = data.folders;
+  } catch (e) {
+    treeCache[rel] = [];          // folder tanpa izin baca: biarkan kosong, jangan ganggu
+  }
+  return treeCache[rel];
+}
+
+// Buka semua induk dari sebuah path, lalu gambar ulang pohonnya.
+async function revealTree(rel) {
+  const parts = rel ? rel.split('/') : [];
+  const chain = [''];
+  for (let i = 0; i < parts.length; i++) chain.push(parts.slice(0, i + 1).join('/'));
+  for (const node of chain) { treeOpen.add(node); await fetchNode(node); }
+  drawTree();
+}
+
+async function toggleNode(rel) {
+  if (treeOpen.has(rel)) treeOpen.delete(rel);
+  else { treeOpen.add(rel); await fetchNode(rel); }
+  drawTree();
+}
+
+// Isi folder berubah: buang cache, muat ulang hanya node yang sedang terbuka.
+async function refreshTree() {
+  if (!wide) { treeCache = {}; return; }
+  treeCache = {};
+  await Promise.all([...treeOpen].map(fetchNode));
+  await revealTree(cwd);
+}
+
+function drawTree() {
+  const box = $('tree');
+  box.innerHTML = '';
+  box.appendChild(nodeRow({name: cfg.root || '/', rel: '', kids: true}, 0, true));
+  box.appendChild(childrenOf('', 1));
+}
+
+function childrenOf(rel, depth) {
+  const frag = document.createDocumentFragment();
+  if (!treeOpen.has(rel)) return frag;
+  const kids = treeCache[rel] || [];
+  for (const f of kids) {
+    if (f.hidden && !showHidden) continue;
+    frag.appendChild(nodeRow(f, depth, false));
+    frag.appendChild(childrenOf(f.rel, depth + 1));
+  }
+  return frag;
+}
+
+function nodeRow(f, depth, isRoot) {
+  const row = document.createElement('div');
+  row.className = 'node' + (f.rel === cwd ? ' here' : '') + (f.hidden ? ' dim' : '');
+
+  const twist = document.createElement('button');
+  const openable = isRoot || f.kids;
+  twist.className = 'twist' + (openable ? '' : ' leaf');
+  twist.textContent = treeOpen.has(f.rel) ? '\u25be' : '\u25b8';
+  twist.style.marginLeft = (depth * 11) + 'px';
+  twist.setAttribute('aria-label', t('toggleNode', {n: f.name}));
+  twist.onclick = e => { e.stopPropagation(); if (openable) toggleNode(f.rel); };
+
+  const name = document.createElement('button');
+  name.className = 'nodename';
+  name.textContent = isRoot ? (cfg.root || '/') : f.name;
+  name.onclick = () => load(f.rel);
+
+  row.append(twist, name);
+
+  if (clip) {
+    const paste = document.createElement('button');
+    paste.className = 'nodepaste'; paste.textContent = t('pasteShort');
+    paste.onclick = e => { e.stopPropagation(); pasteInto(f.rel); };
+    row.appendChild(paste);
+  } else if (!isRoot && !cfg.readonly) {
+    const act = document.createElement('button');
+    act.className = 'nodeact'; act.textContent = '\u22ee';
+    act.setAttribute('aria-label', t('actionsFor', {n: f.name}));
+    act.onclick = e => {
+      e.stopPropagation();
+      actions({name: f.name, rel: f.rel, dir: true, link: false,
+               editable: false, image: false, archive: false, exec: false});
+    };
+    row.appendChild(act);
+  }
+  return row;
 }
 
 // ---------- aksi umum & pencarian
@@ -1143,7 +1322,7 @@ async function runAction(url, body, okMsg) {
   try {
     await api(url, {method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify(body)});
-    closeSheet(); toast(okMsg); load(cwd);
+    closeSheet(); toast(okMsg); await refreshTree(); load(cwd);
   } catch (e) { toast(e.message, true); }
 }
 
@@ -1213,7 +1392,9 @@ function creator(kind) {
         await api(isDir ? 'api/mkdir' : 'api/newfile', {method:'POST',
           headers:{'Content-Type':'application/json'},
           body: JSON.stringify({path: cwd, name: $('nm').value})});
-        closeSheet(); toast(isDir ? t('folderMade') : t('fileMade')); load(cwd);
+        closeSheet(); toast(isDir ? t('folderMade') : t('fileMade'));
+        if (isDir) await refreshTree();
+        load(cwd);
       } catch (e) { toast(e.message, true); }
     };
     $('ok').onclick = go;
@@ -1256,7 +1437,7 @@ $('bSort').onclick = () => {
   sortBy = keys[(keys.indexOf(sortBy) + 1) % keys.length];
   draw();
 };
-$('bHidden').onclick = () => { showHidden = !showHidden; picked.clear(); draw(); };
+$('bHidden').onclick = () => { showHidden = !showHidden; picked.clear(); draw(); if (wide) drawTree(); };
 $('bAll').onclick = () => {
   const rows = visible();
   if (picked.size === rows.length) picked.clear();
@@ -1270,6 +1451,49 @@ $('bLang').onclick = () => {
 };
 $('bOut').onclick = async () => { await fetch('api/logout', {method:'POST'}); location.reload(); };
 
+// ---------- lebar panel & peralihan satu/dua kolom
+const MIN_PANE = 150, MAX_PANE = 520;
+let paneW = parseInt(localStorage.getItem('filehub_pane') || '', 10);
+if (!(paneW >= MIN_PANE && paneW <= MAX_PANE)) paneW = 260;
+
+function applyPaneWidth() { $('pane').style.width = paneW + 'px'; }
+
+(function dragSetup() {
+  const bar = $('split');
+  bar.onpointerdown = e => {
+    e.preventDefault();
+    bar.setPointerCapture(e.pointerId);
+    bar.classList.add('live');
+    const startX = e.clientX, startW = paneW;
+    const onMove = ev => {
+      paneW = Math.max(MIN_PANE, Math.min(MAX_PANE, startW + ev.clientX - startX));
+      applyPaneWidth();
+    };
+    const onUp = () => {
+      bar.classList.remove('live');
+      bar.removeEventListener('pointermove', onMove);
+      bar.removeEventListener('pointerup', onUp);
+      try { localStorage.setItem('filehub_pane', String(paneW)); } catch (err) {}
+    };
+    bar.addEventListener('pointermove', onMove);
+    bar.addEventListener('pointerup', onUp);
+  };
+})();
+
+const wideQuery = matchMedia('(min-width: 900px)');
+
+async function applyWidth() {
+  const was = wide;
+  wide = wideQuery.matches;
+  $('pane').className = wide ? 'on' : '';
+  $('split').className = 'split' + (wide ? ' on' : '');
+  applyPaneWidth();
+  if (wide && !was) await revealTree(cwd);
+  draw();
+}
+
+wideQuery.addEventListener('change', applyWidth);
+
 // ---------- label statis mengikuti bahasa
 function applyLang() {
   document.documentElement.lang = lang;
@@ -1282,6 +1506,7 @@ function applyLang() {
   $('bLang').textContent = t('langBtn');
   $('bOut').textContent = t('logout');
   $('dropText').textContent = t('dropHere');
+  $('paneHead').textContent = t('foldersPane');
   if (cfg.root) {
     $('host').innerHTML = esc(cfg.host) + '<br>' + esc(cfg.root) + (cfg.readonly ? esc(t('readonlyTag')) : '');
     $('disk').textContent = t('freeOf', {free: fmtSize(cfg.disk.free), total: fmtSize(cfg.disk.total)});
@@ -1297,6 +1522,7 @@ async function boot() {
   if (!cfg.locked) $('bOut').style.display = 'none';
   if (cfg.readonly) ['bUp','bFolder','bFile'].forEach(id => { $(id).disabled = true; });
   if (!cfg.authed) return askLogin();
+  await applyWidth();
   load('');
 }
 boot();

@@ -5,6 +5,25 @@ penomoran mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-30
+
+### Ditambahkan
+- Tampilan dua panel di layar lebar (minimal 900 px): pohon folder di kiri,
+  daftar berkas di kanan. Folder tidak lagi ikut mengisi daftar kanan, jadi
+  berkas langsung terlihat dari baris pertama berapa pun banyaknya subfolder.
+- Pohon folder dimuat bertahap lewat endpoint baru `GET /api/tree`, yang hanya
+  mengembalikan nama subfolder satu tingkat, bukan seluruh isi direktori.
+- Lebar panel kiri bisa diseret dan diingat peramban.
+- Saat papan klip aktif, setiap folder di pohon menampilkan tombol **tempel**,
+  jadi berkas bisa dipindah tanpa membuka folder tujuan lebih dulu.
+- Menu aksi folder (ganti nama, duplikat, hapus) tersedia langsung dari pohon.
+
+### Diubah
+- Di layar sempit tampilan tetap satu kolom berisi folder dan berkas seperti
+  sebelumnya; panel kiri hanya muncul di layar lebar.
+- Hasil pencarian tetap menampilkan folder di panel kanan, karena di situ folder
+  memang bagian dari hasil.
+
 ## [1.3.0] - 2026-09-23
 
 ### Ditambahkan
@@ -72,7 +91,8 @@ Rilis pertama.
 - Password dibandingkan dengan `hmac.compare_digest` dan diberi jeda saat gagal.
 - Default bind ke `127.0.0.1`; akses dari luar diharapkan lewat Tailscale.
 
-[Unreleased]: https://github.com/crypmiy/filehub/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/crypmiy/filehub/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/crypmiy/filehub/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/crypmiy/filehub/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/crypmiy/filehub/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/crypmiy/filehub/compare/v1.0.0...v1.1.0
